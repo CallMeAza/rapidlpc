@@ -52,14 +52,14 @@ jobs:
       - name: Configure Preset & Export RapidLPC.exe
         shell: pwsh
         run: |
-          $editor = Get-ChildItem -Path "godot" -Recurse -Filter "*editor*.exe" | Select-Object -First 1
-          $template = Get-ChildItem -Path "godot" -Recurse -Filter "*template_release*.exe" | Select-Object -First 1
+          $editor = Get-ChildItem -Path "godot" -Recurse -Filter "*.exe" | Select-Object -First 1
           
-          if (-not $editor -or -not $template) {
-            throw "Could not locate editor ($($editor.FullName)) or release template ($($template.FullName)) inside extracted archive."
+          if (-not $editor) {
+            throw "Could not locate Godot executable inside extracted archive."
           }
 
-          $templatePath = $template.FullName -replace '\\', '/'
+          $exePath = $editor.FullName -replace '\\', '/'
+          Write-Host "Using Godot binary: $exePath"
           
           @"
           [preset.0]
@@ -73,12 +73,19 @@ jobs:
           export_path="build/RapidLPC.exe"
 
           [preset.0.options]
-          custom_template/release="$templatePath"
-          binary_format/embed_pck=true
+          custom_template/release="$exePath"
+          binary_format/embed_pck=false
           "@ | Set-Content -Path "export_presets.cfg" -Encoding UTF8
 
           & $editor.FullName --headless --import
           & $editor.FullName --headless --export-release "Windows Desktop" "build/RapidLPC.exe"
+
+      - name: Upload Build Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: RapidLPC-Windows
+          path: build/
+
 
       - name: Upload EXE Artifact
         uses: actions/upload-artifact@v4
