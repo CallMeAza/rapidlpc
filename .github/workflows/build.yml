@@ -53,13 +53,11 @@ jobs:
         shell: pwsh
         run: |
           $editor = Get-ChildItem -Path "godot" -Recurse -Filter "*.exe" | Select-Object -First 1
-          
           if (-not $editor) {
             throw "Could not locate Godot executable inside extracted archive."
           }
 
           $exePath = $editor.FullName -replace '\\', '/'
-          Write-Host "Using Godot binary: $exePath"
           
           @"
           [preset.0]
@@ -79,6 +77,13 @@ jobs:
 
           & $editor.FullName --headless --import
           & $editor.FullName --headless --export-release "Windows Desktop" "build/RapidLPC.exe"
+
+          # Copy required V8/GodotJS runtime DLLs and data files into build/
+          Get-ChildItem -Path $editor.DirectoryName -Include "*.dll","*.dat","*.bin" -Recurse | Copy-Item -Destination "build/" -Force
+
+          # Create a launcher script so the editor binary loads RapidLPC.pck directly
+          '@echo off' + "`r`n" + 'start "" "%~dp0RapidLPC.exe" --main-pack "%~dp0RapidLPC.pck"' | Set-Content -Path "build/Launch_RapidLPC.bat" -Encoding ASCII
+
 
       - name: Upload Build Artifact
         uses: actions/upload-artifact@v4
