@@ -1,3 +1,4 @@
+```yaml
 name: Build RapidLPC
 on:
   workflow_dispatch:
@@ -14,19 +15,10 @@ jobs:
         with:
           node-version: '20'
 
-      - name: Install Dependencies & Patch Main.ts
-        shell: pwsh
+      - name: Compile TypeScript
         run: |
           npm install
-          
-          # Apply the null-safety guard in src/Main.ts so newer LPC folders don't crash tab switching
-          $mainTs = Get-Content "src/Main.ts" -Raw
-          $target = "const allSlots ="
-          $guard = "if (!partPanel || !partPanel.partTypePanel) return;`r`n    const allSlots ="
-          if ($mainTs -notmatch "if \(!partPanel") {
-            $mainTs = $mainTs -replace [regex]::Escape($target), $guard
-            Set-Content "src/Main.ts" -Value $mainTs -Encoding UTF8
-          }
+          npx tsc
 
       - name: Download & Extract GodotJS Windows Bundle
         shell: pwsh
@@ -35,9 +27,13 @@ jobs:
           $apiHost = "api." + "github.com"
           $repoPath = "repos/ialex32x/GodotJS-Build/releases/latest"
           $apiUrl = "https://$apiHost/$repoPath"
+          Write-Host "Fetching release metadata from: $apiUrl"
 
           $headers = @{ "User-Agent" = "GitHub-Actions-Build" }
           $release = Invoke-RestMethod -Uri $apiUrl -Headers $headers
+
+          Write-Host "Available assets:"
+          $release.assets | ForEach-Object { Write-Host " - $($_.name)" }
 
           $asset = $release.assets | Where-Object { $_.name -match "win.*v8.*\.zip$" } | Select-Object -First 1
           if (-not $asset) {
@@ -47,10 +43,13 @@ jobs:
             throw "No Windows zip asset found in release."
           }
 
+          Write-Host "Downloading $($asset.name)..."
           Invoke-WebRequest -Uri $asset.browser_download_url -OutFile "godot.zip"
           Expand-Archive -Path "godot.zip" -DestinationPath "godot" -Force
 
-      - name: Import, Compile TypeScript & Assemble RapidLPC.exe
+          Get-ChildItem -Path "godot" -Recurse -File | Select-Object FullName
+
+      - name: Package Portable RapidLPC App
         shell: pwsh
         run: |
           $editor = Get-ChildItem -Path "godot" -Recurse -Filter "*.exe" | Select-Object -First 1
@@ -58,22 +57,23 @@ jobs:
             throw "Could not locate Godot executable inside extracted archive."
           }
 
-          # 1. Generate .godot cache & typings first
+          # Import project resources headless so .godot cache is pre-built
           & $editor.FullName --headless --import
 
-          # 2. Compile TypeScript directly into .godot/GodotJS/src/
-          node .\node_modules\typescript\bin\tsc --noEmitOnError false --types ""
+          # Copy GodotJS runtime files into build/engine/
+          New-Item -ItemType Directory -Force -Path "build/engine", "build/app" | Out-Null
+          Copy-Item -Path "$($editor.DirectoryName)\*" -Destination "build/engine/" -Recurse -Force
 
-          # 3. Copy compiled project files (including hidden .godot folder) into build/
-          Get-ChildItem -Path "." -Force -Exclude "godot", "build", ".git", ".github", "godot.zip", "node_modules" | Copy-Item -Destination "build/" -Recurse -Force
+          # Copy compiled RapidLPC project files into build/app/ (excluding heavy build/git folders)
+          Get-ChildItem -Path "." -Exclude "godot", "build", ".git", ".github", "godot.zip" | Copy-Item -Destination "build/app/" -Recurse -Force
 
-          # 4. Copy GodotJS engine & DLLs directly into build/ and rename the binary to RapidLPC.exe
-          Copy-Item -Path "$($editor.DirectoryName)\*" -Destination "build/" -Recurse -Force
-          Get-ChildItem -Path "build\godot*.exe" | Rename-Item -NewName "RapidLPC.exe" -Force
+          # Create a one-click launcher that runs RapidLPC directly without opening the editor
+          $exeName = $editor.Name
+          '@echo off' + "`r`n" + 'start "" "%~dp0engine\' + $exeName + '" --path "%~dp0app"' | Set-Content -Path "build/RapidLPC.bat" -Encoding ASCII
 
       - name: Upload Build Artifact
         uses: actions/upload-artifact@v4
         with:
           name: RapidLPC-Windows
           path: build/
-          include-hidden-files: true
+```
