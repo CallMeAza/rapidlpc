@@ -50,7 +50,7 @@ jobs:
           Invoke-WebRequest -Uri $asset.browser_download_url -OutFile "godot.zip"
           Expand-Archive -Path "godot.zip" -DestinationPath "godot" -Force
 
-      - name: Import, Compile TypeScript & Assemble RapidLPC.exe
+      - name: Import, Compile TypeScript & Export RapidLPC.exe
         shell: pwsh
         run: |
           $editor = Get-ChildItem -Path "godot" -Recurse -Filter "*editor*.exe" | Where-Object { $_.Name -notmatch "console" } | Select-Object -First 1
@@ -60,34 +60,40 @@ jobs:
             throw "Could not locate Godot editor or release template inside extracted archive."
           }
 
-          # 1. Generate .godot cache & typings using the editor binary
-          & $editor.FullName --headless --import
+          # 1. Import textures (.ctex) & generate .godot cache using opengl3 software rendering on CI
+          & $editor.FullName --headless --rendering-driver opengl3 --import
 
           # 2. Compile TypeScript directly into .godot/GodotJS/src/
           node .\node_modules\typescript\bin\tsc --noEmitOnError false
 
-          # 3. Replace uid:// in project.godot with direct res:// path to main.tscn
-          $mainScene = Get-ChildItem -Path "." -Recurse -Filter "main.tscn" | Select-Object -First 1
-          if ($mainScene) {
-            $relPath = ($mainScene.FullName.Substring((Get-Location).Path.Length + 1)) -replace '\\', '/'
-            (Get-Content "project.godot" -Raw) -replace 'run/main_scene="uid://[^"]+"', "run/main_scene=`"res://$relPath`"" | Set-Content "project.godot" -Encoding UTF8
-          }
+          # 3. Configure Windows Desktop export preset pointing to the true template_release binary
+          $templatePath = $releaseExe.FullName -replace '\\', '/'
+          @"
+          [preset.0]
+          name="Windows Desktop"
+          platform="Windows Desktop"
+          runnable=true
+          custom_features=""
+          export_filter="all_resources"
+          include_filter=""
+          exclude_filter=""
+          export_path="build/RapidLPC.exe"
 
-          # 4. Copy compiled project files (including hidden .godot folder, excluding heavy node_modules) into build/
-          Get-ChildItem -Path "." -Force -Exclude "godot", "build", ".git", ".github", "godot.zip", "node_modules" | Copy-Item -Destination "build/" -Recurse -Force
+          [preset.0.options]
+          custom_template/release="$templatePath"
+          binary_format/embed_pck=false
+          "@ | Set-Content -Path "export_presets.cfg" -Encoding UTF8
 
-          # 5. Copy runtime lodash modules required by Store.js (~50 KB)
+          # 4. Export true standalone RapidLPC.exe + RapidLPC.pck (bundles .ctex, UIDs, and compiled JS)
+          & $editor.FullName --headless --rendering-driver opengl3 --export-release "Windows Desktop" "build/RapidLPC.exe"
+
+          # 5. Copy runtime lodash modules & V8/GodotJS DLLs into build/
           New-Item -ItemType Directory -Force -Path "build/node_modules" | Out-Null
           Get-ChildItem -Path "node_modules" -Filter "lodash*" | Copy-Item -Destination "build/node_modules/" -Recurse -Force
-
-          # 6. Copy only the 87MB release player executable & runtime DLLs (skipping ~1GB of .pdb debug symbols)
-          Copy-Item -Path $releaseExe.FullName -Destination "build/RapidLPC.exe" -Force
           Get-ChildItem -Path $releaseExe.DirectoryName -Include "*.dll","*.dat","*.bin" -Recurse | Copy-Item -Destination "build/" -Force
-
 
       - name: Upload Build Artifact
         uses: actions/upload-artifact@v4
         with:
           name: RapidLPC-Windows
           path: build/
-          include-hidden-files: true
