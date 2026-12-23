@@ -23,8 +23,13 @@ jobs:
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path godot, build | Out-Null
+          $apiHost = "api." + "github.com"
+          $repoPath = "repos/ialex32x/GodotJS-Build/releases/latest"
+          $apiUrl = "https://$apiHost/$repoPath"
+          Write-Host "Fetching release metadata from: $apiUrl"
+
           $headers = @{ "User-Agent" = "GitHub-Actions-Build" }
-          $release = Invoke-RestMethod -Uri "https://github.com" -Headers $headers
+          $release = Invoke-RestMethod -Uri $apiUrl -Headers $headers
           
           Write-Host "Available assets:"
           $release.assets | ForEach-Object { Write-Host " - $($_.name)" }
@@ -42,6 +47,7 @@ jobs:
           Expand-Archive -Path "godot.zip" -DestinationPath "godot" -Force
           
           Get-ChildItem -Path "godot" -Recurse -File | Select-Object FullName
+
 
       - name: Configure Preset & Export RapidLPC.exe
         shell: pwsh
