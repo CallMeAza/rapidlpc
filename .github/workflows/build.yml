@@ -49,7 +49,7 @@ jobs:
           Get-ChildItem -Path "godot" -Recurse -File | Select-Object FullName
 
 
-      - name: Configure Preset & Export RapidLPC.exe
+      - name: Package Portable RapidLPC App
         shell: pwsh
         run: |
           $editor = Get-ChildItem -Path "godot" -Recurse -Filter "*.exe" | Select-Object -First 1
@@ -57,32 +57,19 @@ jobs:
             throw "Could not locate Godot executable inside extracted archive."
           }
 
-          $exePath = $editor.FullName -replace '\\', '/'
-          
-          @"
-          [preset.0]
-          name="Windows Desktop"
-          platform="Windows Desktop"
-          runnable=true
-          custom_features=""
-          export_filter="all_resources"
-          include_filter=""
-          exclude_filter=""
-          export_path="build/RapidLPC.exe"
-
-          [preset.0.options]
-          custom_template/release="$exePath"
-          binary_format/embed_pck=false
-          "@ | Set-Content -Path "export_presets.cfg" -Encoding UTF8
-
+          # Import project resources headless so .godot cache is pre-built
           & $editor.FullName --headless --import
-          & $editor.FullName --headless --export-release "Windows Desktop" "build/RapidLPC.exe"
 
-          # Copy required V8/GodotJS runtime DLLs and data files into build/
-          Get-ChildItem -Path $editor.DirectoryName -Include "*.dll","*.dat","*.bin" -Recurse | Copy-Item -Destination "build/" -Force
+          # Copy GodotJS runtime files into build/engine/
+          New-Item -ItemType Directory -Force -Path "build/engine", "build/app" | Out-Null
+          Copy-Item -Path "$($editor.DirectoryName)\*" -Destination "build/engine/" -Recurse -Force
 
-          # Create a launcher script so the editor binary loads RapidLPC.pck directly
-          '@echo off' + "`r`n" + 'start "" "%~dp0RapidLPC.exe" --main-pack "%~dp0RapidLPC.pck"' | Set-Content -Path "build/Launch_RapidLPC.bat" -Encoding ASCII
+          # Copy compiled RapidLPC project files into build/app/ (excluding heavy build/git folders)
+          Get-ChildItem -Path "." -Exclude "godot", "build", ".git", ".github", "godot.zip" | Copy-Item -Destination "build/app/" -Recurse -Force
+
+          # Create a one-click launcher that runs RapidLPC directly without opening the editor
+          $exeName = $editor.Name
+          '@echo off' + "`r`n" + 'start "" "%~dp0engine\' + $exeName + '" --path "%~dp0app"' | Set-Content -Path "build/RapidLPC.bat" -Encoding ASCII
 
 
       - name: Upload Build Artifact
