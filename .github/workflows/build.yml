@@ -38,53 +38,52 @@ jobs:
       # 3. Patch Main.ts and prepare npm bundle
       # --------------------------------------------------
 
+      
       - name: Patch TypeScript sources
         shell: pwsh
         run: |
-          # Fix missing PartPanel guard.
-
           $mainPath = "src/Main.ts"
+
+          if (-not (Test-Path $mainPath)) {
+            throw "src/Main.ts not found."
+          }
+
           $mainTs = Get-Content $mainPath -Raw
 
-          $target = "const allSlots = partPanel.partTypePanel.gridContainer.get_children() as GArray;"
+          # Only patch if the guard isn't already present.
+          if ($mainTs -notmatch 'if\s*\(\s*!partPanel') {
 
-          if ($mainTs -notmatch "if \(!partPanel \|\| !partPanel\.partTypePanel\)") {
+            # Locate the actual allSlots declaration, regardless
+            # of whitespace or variable expression.
+            $pattern = '(?m)^([ \t]*)const\s+allSlots\s*='
 
-            if (-not $mainTs.Contains($target)) {
-              throw "Could not locate Main.ts patch location."
+            if ($mainTs -match $pattern) {
+              $indent = $Matches[1]
+
+              $guard = "${indent}if (!partPanel || !partPanel.partTypePanel) return;`r`n"
+
+              $mainTs = [regex]::Replace(
+                $mainTs,
+                $pattern,
+                [System.Text.RegularExpressions.MatchEvaluator]{
+                  param($m)
+                  return $guard + $m.Value
+                },
+                1
+              )
+
+              Set-Content $mainPath -Value $mainTs -Encoding utf8
+              Write-Host "PartPanel guard inserted."
             }
-
-            $replacement = "if (!partPanel || !partPanel.partTypePanel) return;`r`n    $target"
-
-            $mainTs = $mainTs.Replace($target, $replacement)
-
-            Set-Content $mainPath -Value $mainTs -Encoding utf8
+            else {
+              Write-Host "No allSlots declaration found."
+              Write-Host "Skipping patch instead of modifying unknown code."
+            }
+          }
+          else {
+            Write-Host "PartPanel guard already exists."
           }
 
-          # GodotJS does not provide complete npm compatibility.
-          # Bundle Lodash dependencies into a local JS module.
-
-          $storePath = "src/utils/Store.ts"
-          $storeTs = Get-Content $storePath -Raw
-
-          $pattern = "(?m)^import _set from 'lodash\.set';\r?\nimport _get from 'lodash\.get';\r?\n"
-
-          $replacement = "import { lodashSet as _set, lodashGet as _get } from './npm.bundle';`r`n"
-
-          $patchedStore = [regex]::Replace($storeTs, $pattern, $replacement, 1)
-
-          if ($patchedStore -eq $storeTs -and $storeTs -notmatch "npm\.bundle") {
-            throw "Could not patch Store.ts npm imports."
-          }
-
-          Set-Content $storePath -Value $patchedStore -Encoding utf8
-
-          # Temporary TypeScript declarations for the bundle.
-
-          @'
-          export declare const lodashGet: (object: any, path: any) => any;
-          export declare const lodashSet: (object: any, path: any, value: any) => any;
-          '@ | Set-Content "src/utils/npm.bundle.d.ts" -Encoding utf8
 
       # --------------------------------------------------
       # 4. Download the matching GodotJS release
