@@ -19,19 +19,56 @@ jobs:
           npm install
           npx tsc
 
-      - name: Download GodotJS Editor & Windows Template
+      - name: Download & Extract GodotJS Windows Bundle
         shell: pwsh
         run: |
-          New-Item -ItemType Directory -Force -Path godot, templates, build
-          # Replace URLs below with the latest Windows editor & template ZIPs from github.com/ialex32x/GodotJS-Build/releases
-          Invoke-WebRequest -Uri "https://github.com" -OutFile "godot.zip"
+          New-Item -ItemType Directory -Force -Path godot, build | Out-Null
+          $release = Invoke-RestMethod -Uri "https://github.com"
+          
+          # Find the Windows V8 prebuilt zip (falls back to any Windows zip if naming differs)
+          $asset = $release.assets | Where-Object { $_.name -match "windows.*v8.*\.zip$" } | Select-Object -First 1
+          if (-not $asset) {
+            $asset = $release.assets | Where-Object { $_.name -match "windows.*\.zip$" } | Select-Object -First 1
+          }
+          
+          Write-Host "Downloading $($asset.name)..."
+          Invoke-WebRequest -Uri $asset.browser_download_url -OutFile "godot.zip"
           Expand-Archive -Path "godot.zip" -DestinationPath "godot" -Force
+          
+          # Print extracted files to the log for easy debugging
+          Get-ChildItem -Path "godot" -Recurse -File | Select-Object FullName
 
-      - name: Export RapidLPC.exe
+      - name: Configure Preset & Export RapidLPC.exe
         shell: pwsh
         run: |
-          # Adjust the executable path and template path inside godot/ to match the extracted folder structure
-          .\godot\godot.windows.editor.x86_64.exe --headless --export-release "Windows Desktop" build/RapidLPC.exe
+          $editor = Get-ChildItem -Path "godot" -Recurse -Filter "*editor*.exe" | Select-Object -First 1
+          $template = Get-ChildItem -Path "godot" -Recurse -Filter "*template_release*.exe" | Select-Object -First 1
+          
+          if (-not $editor -or -not $template) {
+            throw "Could not locate editor ($($editor.FullName)) or release template ($($template.FullName)) inside extracted archive."
+          }
+
+          $templatePath = $template.FullName -replace '\\', '/'
+          
+          @"
+          [preset.0]
+          name="Windows Desktop"
+          platform="Windows Desktop"
+          runnable=true
+          custom_features=""
+          export_filter="all_resources"
+          include_filter=""
+          exclude_filter=""
+          export_path="build/RapidLPC.exe"
+
+          [preset.0.options]
+          custom_template/release="$templatePath"
+          binary_format/embed_pck=true
+          "@ | Set-Content -Path "export_presets.cfg" -Encoding UTF8
+
+          # Import project resources headless before exporting
+          & $editor.FullName --headless --import
+          & $editor.FullName --headless --export-release "Windows Desktop" "build/RapidLPC.exe"
 
       - name: Upload EXE Artifact
         uses: actions/upload-artifact@v4
