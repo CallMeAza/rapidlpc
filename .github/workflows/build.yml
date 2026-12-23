@@ -23,19 +23,24 @@ jobs:
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path godot, build | Out-Null
-          $release = Invoke-RestMethod -Uri "https://github.com"
+          $headers = @{ "User-Agent" = "GitHub-Actions-Build" }
+          $release = Invoke-RestMethod -Uri "https://github.com" -Headers $headers
           
-          # Find the Windows V8 prebuilt zip (falls back to any Windows zip if naming differs)
-          $asset = $release.assets | Where-Object { $_.name -match "windows.*v8.*\.zip$" } | Select-Object -First 1
+          Write-Host "Available assets:"
+          $release.assets | ForEach-Object { Write-Host " - $($_.name)" }
+
+          $asset = $release.assets | Where-Object { $_.name -match "win.*v8.*\.zip$" } | Select-Object -First 1
           if (-not $asset) {
-            $asset = $release.assets | Where-Object { $_.name -match "windows.*\.zip$" } | Select-Object -First 1
+            $asset = $release.assets | Where-Object { $_.name -match "win.*\.zip$" } | Select-Object -First 1
+          }
+          if (-not $asset) {
+            throw "No Windows zip asset found in release."
           }
           
           Write-Host "Downloading $($asset.name)..."
           Invoke-WebRequest -Uri $asset.browser_download_url -OutFile "godot.zip"
           Expand-Archive -Path "godot.zip" -DestinationPath "godot" -Force
           
-          # Print extracted files to the log for easy debugging
           Get-ChildItem -Path "godot" -Recurse -File | Select-Object FullName
 
       - name: Configure Preset & Export RapidLPC.exe
@@ -66,7 +71,6 @@ jobs:
           binary_format/embed_pck=true
           "@ | Set-Content -Path "export_presets.cfg" -Encoding UTF8
 
-          # Import project resources headless before exporting
           & $editor.FullName --headless --import
           & $editor.FullName --headless --export-release "Windows Desktop" "build/RapidLPC.exe"
 
