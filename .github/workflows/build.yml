@@ -73,12 +73,17 @@ jobs:
             (Get-Content "project.godot" -Raw) -replace 'run/main_scene="uid://[^"]+"', "run/main_scene=`"res://$relPath`"" | Set-Content "project.godot" -Encoding UTF8
           }
 
-          # 4. Copy compiled project files (including hidden .godot folder) into build/
+          # 4. Copy compiled project files (including hidden .godot folder, excluding heavy node_modules) into build/
           Get-ChildItem -Path "." -Force -Exclude "godot", "build", ".git", ".github", "godot.zip", "node_modules" | Copy-Item -Destination "build/" -Recurse -Force
 
-          # 5. Copy only the 87MB release player executable & runtime DLLs (skipping ~1GB of .pdb debug symbols)
+          # 5. Copy runtime lodash modules required by Store.js (~50 KB)
+          New-Item -ItemType Directory -Force -Path "build/node_modules" | Out-Null
+          Get-ChildItem -Path "node_modules" -Filter "lodash*" | Copy-Item -Destination "build/node_modules/" -Recurse -Force
+
+          # 6. Copy only the 87MB release player executable & runtime DLLs (skipping ~1GB of .pdb debug symbols)
           Copy-Item -Path $releaseExe.FullName -Destination "build/RapidLPC.exe" -Force
           Get-ChildItem -Path $releaseExe.DirectoryName -Include "*.dll","*.dat","*.bin" -Recurse | Copy-Item -Destination "build/" -Force
+
 
       - name: Upload Build Artifact
         uses: actions/upload-artifact@v4
