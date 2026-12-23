@@ -1,0 +1,40 @@
+name: Build RapidLPC
+on:
+  workflow_dispatch:
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Compile TypeScript
+        run: |
+          npm install
+          npx tsc
+
+      - name: Download GodotJS Editor & Windows Template
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path godot, templates, build
+          # Replace URLs below with the latest Windows editor & template ZIPs from github.com/ialex32x/GodotJS-Build/releases
+          Invoke-WebRequest -Uri "https://github.com" -OutFile "godot.zip"
+          Expand-Archive -Path "godot.zip" -DestinationPath "godot" -Force
+
+      - name: Export RapidLPC.exe
+        shell: pwsh
+        run: |
+          # Adjust the executable path and template path inside godot/ to match the extracted folder structure
+          .\godot\godot.windows.editor.x86_64.exe --headless --export-release "Windows Desktop" build/RapidLPC.exe
+
+      - name: Upload EXE Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: RapidLPC-Windows
+          path: build/RapidLPC.exe
