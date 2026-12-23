@@ -53,23 +53,25 @@ jobs:
       - name: Import, Compile TypeScript & Assemble RapidLPC.exe
         shell: pwsh
         run: |
-          $editor = Get-ChildItem -Path "godot" -Recurse -Filter "*.exe" | Select-Object -First 1
+          $editor = Get-ChildItem -Path "godot" -Recurse -Filter "*.exe" | Where-Object { $_.Name -notmatch "console" } | Select-Object -First 1
           if (-not $editor) {
-            throw "Could not locate Godot executable inside extracted archive."
+            throw "Could not locate Godot GUI executable inside extracted archive."
           }
 
           # 1. Generate .godot cache & typings first
           & $editor.FullName --headless --import
 
           # 2. Compile TypeScript directly into .godot/GodotJS/src/
-          node .\node_modules\typescript\bin\tsc --noEmitOnError false --types ""
+          node .\node_modules\typescript\bin\tsc --noEmitOnError false
 
           # 3. Copy compiled project files (including hidden .godot folder) into build/
           Get-ChildItem -Path "." -Force -Exclude "godot", "build", ".git", ".github", "godot.zip", "node_modules" | Copy-Item -Destination "build/" -Recurse -Force
 
-          # 4. Copy GodotJS engine & DLLs directly into build/ and rename the binary to RapidLPC.exe
+          # 4. Copy GodotJS engine & DLLs into build/, remove console exe, and rename GUI exe to RapidLPC.exe
           Copy-Item -Path "$($editor.DirectoryName)\*" -Destination "build/" -Recurse -Force
-          Get-ChildItem -Path "build\godot*.exe" | Rename-Item -NewName "RapidLPC.exe" -Force
+          Remove-Item -Path "build\*console*.exe" -Force -ErrorAction SilentlyContinue
+          Get-ChildItem -Path "build\godot*.exe" | Select-Object -First 1 | Rename-Item -NewName "RapidLPC.exe" -Force
+
 
       - name: Upload Build Artifact
         uses: actions/upload-artifact@v4
