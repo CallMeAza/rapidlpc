@@ -51,6 +51,10 @@ export default class Main extends Node {
   @onready('ExportFileDialog')
   private exportFileDialog!: FileDialog;
   _ready(): void {
+    // Start the spritesheet picker beside the executable, or at the last
+    // folder selected in a previous session.
+    this.spritesheetsFileDialog.current_dir = GlobalSettings.spritesheetsPath;
+
     this.store.on('selectedParts', (selectedParts: any) => {
       // this.debugGlobalStateText.text = JSON.stringify(selectedParts);
       this.charactor._drawCharactor(selectedParts);
@@ -60,6 +64,7 @@ export default class Main extends Node {
     this.spritesheetsFileDialog.dir_selected.connect(
       Callable.create(this, (dir: string) => {
         GlobalSettings.spritesheetsPath = dir;
+        GlobalSettings.save();
         this._loadTypes(BODY_TYPE.MALE);
       })
     );
@@ -138,6 +143,8 @@ export default class Main extends Node {
     this._updatePreviewSlots(currentTab, selectedBodyType);
   }
   _on_open_spritesheets_folder_pressed() {
+    // Reapply the remembered folder each time the dialog is opened.
+    this.spritesheetsFileDialog.current_dir = GlobalSettings.spritesheetsPath;
     this.spritesheetsFileDialog.popup();
   }
   _updatePreviewSlots(currentTab: string, bodyType: BODY_TYPE) {
