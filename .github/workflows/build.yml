@@ -30,96 +30,66 @@ jobs:
         run: |
           $ErrorActionPreference = "Stop"
           New-Item -ItemType Directory -Force -Path godot, templates, build | Out-Null
-
           $release = Invoke-RestMethod -Uri "https://api.github.com/repos/ialex32x/GodotJS-Build/releases/latest" -Headers @{ "User-Agent" = "RapidLPC-Build" }
           $asset = $release.assets | Where-Object { $_.name -eq "prebuilt_windows_x64_v8.zip" } | Select-Object -First 1
-
-          if (-not $asset) {
-            throw "The latest GodotJS release has no Windows x64 V8 bundle."
-          }
-
+          if (-not $asset) { throw "The latest GodotJS release has no Windows x64 V8 bundle." }
           Write-Host "GodotJS release: $($release.tag_name)"
-          Write-Host "Downloading $($asset.name)..."
           Invoke-WebRequest -Uri $asset.browser_download_url -OutFile "godot.zip"
           Expand-Archive -Path "godot.zip" -DestinationPath "godot" -Force
-
-          $editor = Get-ChildItem "godot" -Recurse -File |
-            Where-Object { $_.Name -match '^godot\.windows\.editor\..*\.console\.exe$' } |
-            Select-Object -First 1
-
-          $releaseTemplate = Get-ChildItem "godot" -Recurse -File |
-            Where-Object { $_.Name -eq "godot.windows.template_release.x86_64.exe" } |
-            Select-Object -First 1
-
-          if (-not $editor) {
-            throw "GodotJS Windows console editor executable was not found in the release bundle."
-          }
-          if (-not $releaseTemplate) {
-            throw "GodotJS Windows V8 release export template was not found in the release bundle."
-          }
-
-          Write-Host "Editor: $($editor.FullName)"
-          Write-Host "Release template: $($releaseTemplate.FullName)"
+          $editor = Get-ChildItem "godot" -Recurse -File | Where-Object { $_.Name -match '^godot\.windows\.editor\..*\.console\.exe$' } | Select-Object -First 1
+          $releaseTemplate = Get-ChildItem "godot" -Recurse -File | Where-Object { $_.Name -eq "godot.windows.template_release.x86_64.exe" } | Select-Object -First 1
+          if (-not $editor) { throw "GodotJS Windows console editor executable was not found." }
+          if (-not $releaseTemplate) { throw "GodotJS Windows V8 release export template was not found." }
           Copy-Item $releaseTemplate.FullName "templates/windows_release_x86_64.exe" -Force
+          Write-Host "Editor: $($editor.FullName)"
 
-      - name: Import and export standalone RapidLPC
+      - name: Import and export Windows package
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
+          $editor = Get-ChildItem "godot" -Recurse -File | Where-Object { $_.Name -match '^godot\.windows\.editor\..*\.console\.exe$' } | Select-Object -First 1
+          if (-not $editor) { throw "GodotJS console editor executable was not found." }
+          if (-not (Test-Path ".godot/GodotJS/src/Main.js")) { throw "Compiled JavaScript is missing before import." }
 
-          $editor = Get-ChildItem "godot" -Recurse -File |
-            Where-Object { $_.Name -match '^godot\.windows\.editor\..*\.console\.exe$' } |
-            Select-Object -First 1
-
-          if (-not $editor) {
-            throw "GodotJS console editor executable was not found."
-          }
-
-          if (-not (Test-Path ".godot/GodotJS/src/Main.js")) {
-            throw "Compiled JavaScript is missing before import."
-          }
-
-          Write-Host "Importing project..."
           & $editor.FullName --headless --path "." --editor --import
-          if ($LASTEXITCODE -ne 0) {
-            throw "GodotJS project import failed with exit code $LASTEXITCODE."
+          if ($LASTEXITCODE -ne 0) { throw "GodotJS project import failed with exit code $LASTEXITCODE." }
+          if (-not (Test-Path ".godot/GodotJS/src/Main.js")) { throw "Godot import removed the compiled JavaScript." }
+
+          & $editor.FullName --headless --path "." --export-release "Windows Desktop" "build/RapidLPC.exe"
+          if ($LASTEXITCODE -ne 0) { throw "GodotJS Windows release export failed with exit code $LASTEXITCODE." }
+
+          foreach ($file in @("build/RapidLPC.exe", "build/RapidLPC.pck")) {
+            if (-not (Test-Path $file)) { throw "Export did not produce required package file: $file" }
           }
+          if ((Get-Item "build/RapidLPC.exe").Length -lt 1000000) { throw "Exported executable is unexpectedly small." }
+          if ((Get-Item "build/RapidLPC.pck").Length -lt 100000) { throw "Exported PCK is unexpectedly small." }
 
-          if (-not (Test-Path ".godot/GodotJS/src/Main.js")) {
-            throw "Godot import removed the compiled JavaScript."
-          }
+          Write-Host "Exported package contents:"
+          Get-ChildItem build | Select-Object Name, Length
 
-          Write-Host "Exporting embedded-PCK Windows release..."
-          & $editor.FullName --headless --path "." --export-release "Windows Desktop" "RapidLPC.exe"
-          if ($LASTEXITCODE -ne 0) {
-            throw "GodotJS Windows release export failed with exit code $LASTEXITCODE."
-          }
-
-          if (-not (Test-Path "RapidLPC.exe")) {
-            throw "Export completed without producing RapidLPC.exe."
-          }
-
-          $exe = Get-Item "RapidLPC.exe"
-          if ($exe.Length -lt 1000000) {
-            throw "Exported executable is unexpectedly small ($($exe.Length) bytes)."
-          }
-
-          Move-Item "RapidLPC.exe" "build/RapidLPC.exe" -Force
-          Write-Host "Standalone executable:"
-          Get-Item "build/RapidLPC.exe" | Select-Object Name, Length
-
-      - name: Smoke test standalone executable
+      - name: Smoke test exported package
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
-          $process = Start-Process -FilePath "$PWD/build/RapidLPC.exe" -ArgumentList @("--headless", "--quit-after", "3") -NoNewWindow -Wait -PassThru
-          Write-Host "Standalone exit code: $($process.ExitCode)"
-          if ($process.ExitCode -ne 0) {
-            throw "Standalone RapidLPC smoke test failed with exit code $($process.ExitCode)."
+          $process = Start-Process -FilePath "$PWD/build/RapidLPC.exe" -ArgumentList @("--headless", "--quit-after", "5") -WorkingDirectory "$PWD/build" -NoNewWindow -Wait -PassThru -RedirectStandardOutput "$PWD/build/smoke-out.log" -RedirectStandardError "$PWD/build/smoke-err.log"
+          $output = (Get-Content "$PWD/build/smoke-out.log" -Raw) + "`n" + (Get-Content "$PWD/build/smoke-err.log" -Raw)
+          Write-Host $output
+          if ($process.ExitCode -ne 0) { throw "Standalone smoke test failed with exit code $($process.ExitCode)." }
+          if ($output -match '\[jsb\]\[Error\]|ERROR: Failed loading scene|Failed to load script resource|Can't load dependency') {
+            throw "Standalone smoke test reported a GodotJS script or scene loading error."
           }
 
-      - name: Upload standalone app
+      - name: Package Windows release
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          Compress-Archive -Path "build/RapidLPC.exe", "build/RapidLPC.pck" -DestinationPath "build/RapidLPC-Windows.zip" -Force
+          if ((Get-Item "build/RapidLPC-Windows.zip").Length -lt 1000000) { throw "Release ZIP is unexpectedly small." }
+          Write-Host "Release ZIP created:"
+          Get-Item "build/RapidLPC-Windows.zip" | Select-Object Name, Length
+
+      - name: Upload Windows release package
         uses: actions/upload-artifact@v4
         with:
           name: RapidLPC-Windows
-          path: build/RapidLPC.exe
+          path: build/RapidLPC-Windows.zip
