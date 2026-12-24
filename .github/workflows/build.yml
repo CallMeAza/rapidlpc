@@ -74,8 +74,14 @@ jobs:
           New-Item -ItemType Directory -Force -Path "build/engine", "build/app" | Out-Null
           Copy-Item -Path "$($editor.DirectoryName)\*" -Destination "build/engine/" -Recurse -Force
 
-          # Copy compiled RapidLPC project files into build/app/ (excluding heavy build/git folders)
-          Get-ChildItem -Path "." -Exclude "godot", "build", ".git", ".github", "godot.zip" | Copy-Item -Destination "build/app/" -Recurse -Force
+          # Copy project files
+          Get-ChildItem -Path "." -Force -Exclude "godot", "build", ".git", ".github", "godot.zip" |
+              Copy-Item -Destination "build/app/" -Recurse -Force
+          
+          # Verify compiled JavaScript was packaged
+          if (-not (Test-Path "build/app/.godot/GodotJS/src/Main.js")) {
+              throw "Compiled JavaScript is missing from the packaged app."
+          }
 
           # Create a one-click launcher that runs RapidLPC directly without opening the editor
           $exeName = $editor.Name
