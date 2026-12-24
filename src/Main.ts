@@ -146,7 +146,11 @@ export default class Main extends Node {
       currentTab,
       true,
       false
-    ) as PartPanel;
+    ) as PartPanel | null;
+    
+    if (!partPanel) {
+      return;
+    }
     const allSlots =
       partPanel.partTypePanel.gridContainer.get_children() as GArray<PartPreviewSlot>;
     const allSlots1 =
