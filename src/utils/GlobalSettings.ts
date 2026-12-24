@@ -5,7 +5,8 @@ const SETTINGS_PATH = 'user://rapid_lpc.cfg';
 const settings = new ConfigFile();
 settings.load(SETTINGS_PATH);
 
-const executableDirectory = OS.get_executable_path().get_base_dir();
+const executablePath = OS.get_executable_path();
+const executableDirectory = executablePath.replace(/[\\/][^\\/]*$/, '');
 const savedSpritesheetsPath = settings.get_value(
   'paths',
   'spritesheets',
