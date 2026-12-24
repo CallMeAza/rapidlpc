@@ -79,17 +79,19 @@ jobs:
             throw "Standalone smoke test reported a GodotJS script or scene loading error."
           }
 
-      - name: Package Windows release
+      - name: Prepare Windows release folder
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
-          Compress-Archive -Path "RapidLPC.exe", "RapidLPC.pck", "src" -DestinationPath "build/RapidLPC-Windows.zip" -Force
-          if ((Get-Item "build/RapidLPC-Windows.zip").Length -lt 1000000) { throw "Release ZIP is unexpectedly small." }
-          Write-Host "Release ZIP created:"
-          Get-Item "build/RapidLPC-Windows.zip" | Select-Object Name, Length
+          $releaseFolder = "build/RapidLPC-Windows"
+          New-Item -ItemType Directory -Force -Path $releaseFolder | Out-Null
+          Copy-Item "RapidLPC.exe", "RapidLPC.pck" -Destination $releaseFolder
+          Copy-Item "src" -Destination $releaseFolder -Recurse
+          Write-Host "Release folder contents:"
+          Get-ChildItem $releaseFolder -Recurse -File | Select-Object FullName, Length
 
       - name: Upload Windows release package
         uses: actions/upload-artifact@v4
         with:
           name: RapidLPC-Windows
-          path: build/RapidLPC-Windows.zip
+          path: build/RapidLPC-Windows/
