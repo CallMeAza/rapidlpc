@@ -1,4 +1,33 @@
+import { ConfigFile, DirAccess, OS } from 'godot';
+
+const SETTINGS_PATH = 'user://rapid_lpc.cfg';
+
+const settings = new ConfigFile();
+settings.load(SETTINGS_PATH);
+
+const executableDirectory = OS.get_executable_path().get_base_dir();
+const savedSpritesheetsPath = settings.get_value(
+  'paths',
+  'spritesheets',
+  executableDirectory
+) as string;
+
+const initialSpritesheetsPath =
+  savedSpritesheetsPath && DirAccess.dir_exists_absolute(savedSpritesheetsPath)
+    ? savedSpritesheetsPath
+    : executableDirectory;
+
 export default {
-  spritesheetsPath: '',
+  spritesheetsPath: initialSpritesheetsPath,
   exportPath: '',
+
+  save(): void {
+    const config = new ConfigFile();
+    config.set_value('paths', 'spritesheets', this.spritesheetsPath);
+    const error = config.save(SETTINGS_PATH);
+
+    if (error !== 0) {
+      console.error('Failed to save RapidLPC settings:', error);
+    }
+  },
 };
