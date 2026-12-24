@@ -14,136 +14,117 @@ jobs:
         with:
           node-version: '20'
 
-
       - name: Compile TypeScript
         shell: pwsh
         run: |
+          $ErrorActionPreference = "Stop"
           npm install
           npx tsc
           if (-not (Test-Path ".godot/GodotJS/src/Main.js")) {
             throw "TypeScript compilation did not generate .godot/GodotJS/src/Main.js"
           }
           Write-Host "TypeScript output verified."
-          Get-ChildItem ".godot/GodotJS" -Recurse -Filter "*.js" | Select-Object FullName
 
-
-      - name: Download & Extract GodotJS Windows Bundle
+      - name: Download GodotJS V8 editor and release template
         shell: pwsh
         run: |
-          New-Item -ItemType Directory -Force -Path godot, build | Out-Null
-          $apiHost = "api." + "github.com"
-          $repoPath = "repos/ialex32x/GodotJS-Build/releases/latest"
-          $apiUrl = "https://$apiHost/$repoPath"
-          Write-Host "Fetching release metadata from: $apiUrl"
+          $ErrorActionPreference = "Stop"
+          New-Item -ItemType Directory -Force -Path godot, templates, build | Out-Null
 
-          $headers = @{ "User-Agent" = "GitHub-Actions-Build" }
-          $release = Invoke-RestMethod -Uri $apiUrl -Headers $headers
+          $release = Invoke-RestMethod -Uri "https://api.github.com/repos/ialex32x/GodotJS-Build/releases/latest" -Headers @{ "User-Agent" = "RapidLPC-Build" }
+          $asset = $release.assets | Where-Object { $_.name -eq "prebuilt_windows_x64_v8.zip" } | Select-Object -First 1
 
-          Write-Host "Available assets:"
-          $release.assets | ForEach-Object { Write-Host " - $($_.name)" }
-
-          $asset = $release.assets | Where-Object { $_.name -match "win.*v8.*\.zip$" } | Select-Object -First 1
           if (-not $asset) {
-            $asset = $release.assets | Where-Object { $_.name -match "win.*\.zip$" } | Select-Object -First 1
-          }
-          if (-not $asset) {
-            throw "No Windows zip asset found in release."
+            throw "The latest GodotJS release has no Windows x64 V8 bundle."
           }
 
+          Write-Host "GodotJS release: $($release.tag_name)"
           Write-Host "Downloading $($asset.name)..."
           Invoke-WebRequest -Uri $asset.browser_download_url -OutFile "godot.zip"
           Expand-Archive -Path "godot.zip" -DestinationPath "godot" -Force
 
-          Get-ChildItem -Path "godot" -Recurse -File | Select-Object FullName
+          $editor = Get-ChildItem "godot" -Recurse -File |
+            Where-Object {
+              $_.Name -match '^godot\.windows\.editor\..*\.exe$' -and
+              $_.Name -notmatch '\.console\.exe$'
+            } |
+            Select-Object -First 1
 
-      - name: Package Portable RapidLPC App
+          $releaseTemplate = Get-ChildItem "godot" -Recurse -File |
+            Where-Object { $_.Name -eq "godot.windows.template_release.x86_64.exe" } |
+            Select-Object -First 1
+
+          if (-not $editor) {
+            throw "GodotJS Windows editor executable was not found in the release bundle."
+          }
+          if (-not $releaseTemplate) {
+            throw "GodotJS Windows V8 release export template was not found in the release bundle."
+          }
+
+          Write-Host "Editor: $($editor.FullName)"
+          Write-Host "Release template: $($releaseTemplate.FullName)"
+          Copy-Item $releaseTemplate.FullName "templates/windows_release_x86_64.exe" -Force
+
+      - name: Import and export standalone RapidLPC
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
 
-          Write-Host "`n========== 1. CHECK TYPESCRIPT OUTPUT =========="
-          
-          $sourceJs = ".godot/GodotJS/src/Main.js"
-          Write-Host "Main.js before import: $(Test-Path $sourceJs)"
-          
-          if (-not (Test-Path $sourceJs)) {
-              throw "TypeScript output missing before Godot import."
-          }
-          
-          Write-Host "`n========== 2. GODOT IMPORT =========="
-          
-          $editor = Get-ChildItem -Path "godot" -Recurse -Filter "*.exe" |
-              Select-Object -First 1
-          
-          if (-not $editor) {
-              throw "Could not locate Godot executable."
-          }
-          
-          & $editor.FullName --headless --path "." --editor --import
-          
-          if ($LASTEXITCODE -ne 0) {
-              throw "Godot project import failed."
-          }
-          
-          Write-Host "Main.js after import: $(Test-Path $sourceJs)"
-          
-          Write-Host "`n========== 3. CREATE PACKAGE =========="
-          
-          New-Item -ItemType Directory -Force -Path "build/engine", "build/app" | Out-Null
-          
-          Copy-Item -Path "$($editor.DirectoryName)\*" -Destination "build/engine/" -Recurse -Force
-          
-          Get-ChildItem -Path "." -Force -Exclude "godot", "build", ".git", ".github", "godot.zip" |
-              Copy-Item -Destination "build/app/" -Recurse -Force
-          
-          Write-Host "`n========== 4. EXPLICIT GODOTJS COPY =========="
-          
-          New-Item -ItemType Directory -Force -Path "build/app/.godot" | Out-Null
-          
-          Copy-Item -Path ".godot/GodotJS" -Destination "build/app/.godot/" -Recurse -Force
-          
-          Write-Host "`n========== 5. VERIFY PACKAGE CONTENTS =========="
-          
-          $checks = @(
-              "build/app/project.godot",
-              "build/app/src/Main.ts",
-              "build/app/src/Main.tscn",
-              "build/app/.godot/GodotJS/src/Main.js",
-              "build/app/.godot/GodotJS/src/components/Charactor.js",
-              "build/app/.godot/GodotJS/src/utils/Store.js"
-          )
-          
-          foreach ($file in $checks) {
-              $exists = Test-Path $file
-              $size = if ($exists) { (Get-Item $file).Length } else { 0 }
-              Write-Host "$exists | $size bytes | $file"
-          }
-          
-          Write-Host "`n========== 6. COMPARE SOURCE AND PACKAGE =========="
-          
-          Get-FileHash ".godot/GodotJS/src/Main.js"
-          Get-FileHash "build/app/.godot/GodotJS/src/Main.js"
-          
-          Write-Host "`n========== 7. PROJECT MAIN SCENE =========="
-          
-          Select-String -Path "build/app/project.godot" -Pattern "run/main_scene"
-          
-          Write-Host "`n========== 8. CREATE LAUNCHER =========="
-          
-          $exeName = $editor.Name
-          
-          '@echo off' + "`r`n" + 'start "" "%~dp0engine\' + $exeName + '" --path "%~dp0app"' |
-              Set-Content -Path "build/RapidLPC.bat" -Encoding ASCII
-          
-          Write-Host "`n========== 9. PACKAGE SUMMARY =========="
-          
-          Get-ChildItem "build" -Force | Select-Object Name, Length, Attributes
-          
-          Write-Host "`nALL DIAGNOSTICS COMPLETED."
+          $editor = Get-ChildItem "godot" -Recurse -File |
+            Where-Object {
+              $_.Name -match '^godot\.windows\.editor\..*\.exe$' -and
+              $_.Name -notmatch '\.console\.exe$'
+            } |
+            Select-Object -First 1
 
-      - name: Upload artifact
+          if (-not $editor) {
+            throw "GodotJS editor executable was not found."
+          }
+
+          if (-not (Test-Path ".godot/GodotJS/src/Main.js")) {
+            throw "Compiled JavaScript is missing before import."
+          }
+
+          Write-Host "Importing project..."
+          & $editor.FullName --headless --path "." --editor --import
+          if ($LASTEXITCODE -ne 0) {
+            throw "GodotJS project import failed."
+          }
+
+          if (-not (Test-Path ".godot/GodotJS/src/Main.js")) {
+            throw "Godot import removed the compiled JavaScript."
+          }
+
+          Write-Host "Exporting embedded-PCK Windows release..."
+          & $editor.FullName --headless --path "." --export-release "Windows Desktop" "RapidLPC.exe"
+          if ($LASTEXITCODE -ne 0) {
+            throw "GodotJS Windows release export failed."
+          }
+
+          if (-not (Test-Path "RapidLPC.exe")) {
+            throw "Export completed without producing RapidLPC.exe."
+          }
+
+          $exe = Get-Item "RapidLPC.exe"
+          if ($exe.Length -lt 1000000) {
+            throw "Exported executable is unexpectedly small ($($exe.Length) bytes)."
+          }
+
+          Move-Item "RapidLPC.exe" "build/RapidLPC.exe" -Force
+          Write-Host "Standalone executable:"
+          Get-Item "build/RapidLPC.exe" | Select-Object Name, Length
+
+      - name: Smoke test standalone executable
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          & "$PWD/build/RapidLPC.exe" --headless --quit-after 3
+          if ($LASTEXITCODE -ne 0) {
+            throw "Standalone RapidLPC smoke test failed with exit code $LASTEXITCODE."
+          }
+
+      - name: Upload standalone app
         uses: actions/upload-artifact@v4
         with:
           name: RapidLPC-Windows
-          path: build/
-          include-hidden-files: true
+          path: build/RapidLPC.exe
