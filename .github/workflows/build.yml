@@ -75,7 +75,7 @@ jobs:
           $output = (Get-Content "$PWD/build/smoke-out.log" -Raw) + "`n" + (Get-Content "$PWD/build/smoke-err.log" -Raw)
           Write-Host $output
           if ($process.ExitCode -ne 0) { throw "Standalone smoke test failed with exit code $($process.ExitCode)." }
-          if ($output -match '\[jsb\]\[Error\]|ERROR: Failed loading scene|Failed to load script resource|Can't load dependency') {
+          if ($output -match '\[jsb\]\[Error\]|ERROR: Failed loading scene|Failed to load script resource|Can''t load dependency') {
             throw "Standalone smoke test reported a GodotJS script or scene loading error."
           }
 
