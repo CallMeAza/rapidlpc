@@ -79,13 +79,28 @@ export default class Charactor extends Control {
 
   _play(animation: string) {
     this._animatedLayers((sprite) => {
-      sprite.visible = false;
-      const _animation = getCachedAnimationName(animation);
-      if (sprite.sprite_frames?.has_animation(_animation)) {
-        if (sprite.animation !== _animation) {
-          sprite.play(_animation);
+      const requestedAnimation = getCachedAnimationName(animation);
+      // Some sprite parts do not provide run frames. Keep those layers visible
+      // by using the matching walk direction instead of hiding them.
+      const fallbackAnimation = animation.startsWith('run_')
+        ? getCachedAnimationName(animation.replace(/^run_/, 'walk_'))
+        : requestedAnimation;
+      const spriteFrames = sprite.sprite_frames;
+      const selectedAnimation =
+        spriteFrames?.has_animation(requestedAnimation)
+          ? requestedAnimation
+          : animation.startsWith('run_') &&
+              spriteFrames?.has_animation(fallbackAnimation)
+            ? fallbackAnimation
+            : null;
+
+      if (selectedAnimation) {
+        if (sprite.animation !== selectedAnimation) {
+          sprite.play(selectedAnimation);
         }
         sprite.visible = true;
+      } else {
+        sprite.visible = false;
       }
     });
   }
