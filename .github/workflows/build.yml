@@ -45,8 +45,7 @@ jobs:
 
           $editor = Get-ChildItem "godot" -Recurse -File |
             Where-Object {
-              $_.Name -match '^godot\.windows\.editor\..*\.exe$' -and
-              $_.Name -notmatch '\.console\.exe$'
+              $_.Name -match '^godot\.windows\.editor\..*\.console\.exe
             } |
             Select-Object -First 1
 
@@ -74,6 +73,142 @@ jobs:
             Where-Object {
               $_.Name -match '^godot\.windows\.editor\..*\.exe$' -and
               $_.Name -notmatch '\.console\.exe$'
+            } |
+            Select-Object -First 1
+
+          if (-not $editor) {
+            throw "GodotJS editor executable was not found."
+          }
+
+          if (-not (Test-Path ".godot/GodotJS/src/Main.js")) {
+            throw "Compiled JavaScript is missing before import."
+          }
+
+          Write-Host "Importing project..."
+          & $editor.FullName --headless --path "." --editor --import
+          if ($LASTEXITCODE -ne 0) {
+            throw "GodotJS project import failed."
+          }
+
+          if (-not (Test-Path ".godot/GodotJS/src/Main.js")) {
+            throw "Godot import removed the compiled JavaScript."
+          }
+
+          Write-Host "Exporting embedded-PCK Windows release..."
+          & $editor.FullName --headless --path "." --export-release "Windows Desktop" "RapidLPC.exe"
+          if ($LASTEXITCODE -ne 0) {
+            throw "GodotJS Windows release export failed."
+          }
+
+          if (-not (Test-Path "RapidLPC.exe")) {
+            throw "Export completed without producing RapidLPC.exe."
+          }
+
+          $exe = Get-Item "RapidLPC.exe"
+          if ($exe.Length -lt 1000000) {
+            throw "Exported executable is unexpectedly small ($($exe.Length) bytes)."
+          }
+
+          Move-Item "RapidLPC.exe" "build/RapidLPC.exe" -Force
+          Write-Host "Standalone executable:"
+          Get-Item "build/RapidLPC.exe" | Select-Object Name, Length
+
+      - name: Smoke test standalone executable
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          & "$PWD/build/RapidLPC.exe" --headless --quit-after 3
+          if ($LASTEXITCODE -ne 0) {
+            throw "Standalone RapidLPC smoke test failed with exit code $LASTEXITCODE."
+          }
+
+      - name: Upload standalone app
+        uses: actions/upload-artifact@v4
+        with:
+          name: RapidLPC-Windows
+          path: build/RapidLPC.exe
+
+            } |
+            Select-Object -First 1
+
+          $releaseTemplate = Get-ChildItem "godot" -Recurse -File |
+            Where-Object { $_.Name -eq "godot.windows.template_release.x86_64.exe" } |
+            Select-Object -First 1
+
+          if (-not $editor) {
+            throw "GodotJS Windows editor executable was not found in the release bundle."
+          }
+          if (-not $releaseTemplate) {
+            throw "GodotJS Windows V8 release export template was not found in the release bundle."
+          }
+
+          Write-Host "Editor: $($editor.FullName)"
+          Write-Host "Release template: $($releaseTemplate.FullName)"
+          Copy-Item $releaseTemplate.FullName "templates/windows_release_x86_64.exe" -Force
+
+      - name: Import and export standalone RapidLPC
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+
+          $editor = Get-ChildItem "godot" -Recurse -File |
+            Where-Object {
+              $_.Name -match '^godot\.windows\.editor\..*\.console\.exe
+            } |
+            Select-Object -First 1
+
+          if (-not $editor) {
+            throw "GodotJS editor executable was not found."
+          }
+
+          if (-not (Test-Path ".godot/GodotJS/src/Main.js")) {
+            throw "Compiled JavaScript is missing before import."
+          }
+
+          Write-Host "Importing project..."
+          & $editor.FullName --headless --path "." --editor --import
+          if ($LASTEXITCODE -ne 0) {
+            throw "GodotJS project import failed."
+          }
+
+          if (-not (Test-Path ".godot/GodotJS/src/Main.js")) {
+            throw "Godot import removed the compiled JavaScript."
+          }
+
+          Write-Host "Exporting embedded-PCK Windows release..."
+          & $editor.FullName --headless --path "." --export-release "Windows Desktop" "RapidLPC.exe"
+          if ($LASTEXITCODE -ne 0) {
+            throw "GodotJS Windows release export failed."
+          }
+
+          if (-not (Test-Path "RapidLPC.exe")) {
+            throw "Export completed without producing RapidLPC.exe."
+          }
+
+          $exe = Get-Item "RapidLPC.exe"
+          if ($exe.Length -lt 1000000) {
+            throw "Exported executable is unexpectedly small ($($exe.Length) bytes)."
+          }
+
+          Move-Item "RapidLPC.exe" "build/RapidLPC.exe" -Force
+          Write-Host "Standalone executable:"
+          Get-Item "build/RapidLPC.exe" | Select-Object Name, Length
+
+      - name: Smoke test standalone executable
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          & "$PWD/build/RapidLPC.exe" --headless --quit-after 3
+          if ($LASTEXITCODE -ne 0) {
+            throw "Standalone RapidLPC smoke test failed with exit code $LASTEXITCODE."
+          }
+
+      - name: Upload standalone app
+        uses: actions/upload-artifact@v4
+        with:
+          name: RapidLPC-Windows
+          path: build/RapidLPC.exe
+
             } |
             Select-Object -First 1
 
