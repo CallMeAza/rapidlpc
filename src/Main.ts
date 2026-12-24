@@ -129,6 +129,10 @@ export default class Main extends Node {
     return selectedBodyType;
   }
   _on_tab_container_tab_changed(idx: number) {
+    // Ignore tab changes while the TabContainer is empty.
+    if (idx < 0 || idx >= this.tabContainer.get_tab_count()) {
+      return;
+    }
     const selectedBodyType = this._get_selected_bodytype();
     const currentTab = this.tabContainer.get_tab_title(idx);
     this._updatePreviewSlots(currentTab, selectedBodyType);
