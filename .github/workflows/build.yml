@@ -59,39 +59,87 @@ jobs:
       - name: Package Portable RapidLPC App
         shell: pwsh
         run: |
-          $editor = Get-ChildItem -Path "godot" -Recurse -Filter "*.exe" | Select-Object -First 1
+          $ErrorActionPreference = "Stop"
+
+          Write-Host "`n========== 1. CHECK TYPESCRIPT OUTPUT =========="
+          
+          $sourceJs = ".godot/GodotJS/src/Main.js"
+          Write-Host "Main.js before import: $(Test-Path $sourceJs)"
+          
+          if (-not (Test-Path $sourceJs)) {
+              throw "TypeScript output missing before Godot import."
+          }
+          
+          Write-Host "`n========== 2. GODOT IMPORT =========="
+          
+          $editor = Get-ChildItem -Path "godot" -Recurse -Filter "*.exe" |
+              Select-Object -First 1
+          
           if (-not $editor) {
-            throw "Could not locate Godot executable inside extracted archive."
+              throw "Could not locate Godot executable."
           }
-
-          # Import project resources headless so .godot cache is pre-built
+          
           & $editor.FullName --headless --path "." --editor --import
-          Write-Host "Checking compiled JS after Godot import:"
-          Test-Path ".godot/GodotJS/src/Main.js"
+          
           if ($LASTEXITCODE -ne 0) {
-            throw "Godot project import failed."
+              throw "Godot project import failed."
           }
-
-          # Copy GodotJS runtime files into build/engine/
+          
+          Write-Host "Main.js after import: $(Test-Path $sourceJs)"
+          
+          Write-Host "`n========== 3. CREATE PACKAGE =========="
+          
           New-Item -ItemType Directory -Force -Path "build/engine", "build/app" | Out-Null
+          
           Copy-Item -Path "$($editor.DirectoryName)\*" -Destination "build/engine/" -Recurse -Force
-
-          # Copy project files
+          
           Get-ChildItem -Path "." -Force -Exclude "godot", "build", ".git", ".github", "godot.zip" |
               Copy-Item -Destination "build/app/" -Recurse -Force
-
-          # Explicitly copy the compiled GodotJS files
+          
+          Write-Host "`n========== 4. EXPLICIT GODOTJS COPY =========="
+          
           New-Item -ItemType Directory -Force -Path "build/app/.godot" | Out-Null
+          
           Copy-Item -Path ".godot/GodotJS" -Destination "build/app/.godot/" -Recurse -Force
           
-          # Verify compiled JavaScript was packaged
-          if (-not (Test-Path "build/app/.godot/GodotJS/src/Main.js")) {
-              throw "Compiled JavaScript is missing from the packaged app."
+          Write-Host "`n========== 5. VERIFY PACKAGE CONTENTS =========="
+          
+          $checks = @(
+              "build/app/project.godot",
+              "build/app/src/Main.ts",
+              "build/app/src/Main.tscn",
+              "build/app/.godot/GodotJS/src/Main.js",
+              "build/app/.godot/GodotJS/src/components/Charactor.js",
+              "build/app/.godot/GodotJS/src/utils/Store.js"
+          )
+          
+          foreach ($file in $checks) {
+              $exists = Test-Path $file
+              $size = if ($exists) { (Get-Item $file).Length } else { 0 }
+              Write-Host "$exists | $size bytes | $file"
           }
-
-          # Create a one-click launcher that runs RapidLPC directly without opening the editor
+          
+          Write-Host "`n========== 6. COMPARE SOURCE AND PACKAGE =========="
+          
+          Get-FileHash ".godot/GodotJS/src/Main.js"
+          Get-FileHash "build/app/.godot/GodotJS/src/Main.js"
+          
+          Write-Host "`n========== 7. PROJECT MAIN SCENE =========="
+          
+          Select-String -Path "build/app/project.godot" -Pattern "run/main_scene"
+          
+          Write-Host "`n========== 8. CREATE LAUNCHER =========="
+          
           $exeName = $editor.Name
-          '@echo off' + "`r`n" + 'start "" "%~dp0engine\' + $exeName + '" --path "%~dp0app"' | Set-Content -Path "build/RapidLPC.bat" -Encoding ASCII
+          
+          '@echo off' + "`r`n" + 'start "" "%~dp0engine\' + $exeName + '" --path "%~dp0app"' |
+              Set-Content -Path "build/RapidLPC.bat" -Encoding ASCII
+          
+          Write-Host "`n========== 9. PACKAGE SUMMARY =========="
+          
+          Get-ChildItem "build" -Force | Select-Object Name, Length, Attributes
+          
+          Write-Host "`nALL DIAGNOSTICS COMPLETED."
 
       - name: Upload Build Artifact
         uses: actions/upload-artifact@v4
