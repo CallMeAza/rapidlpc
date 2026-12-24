@@ -66,6 +66,8 @@ jobs:
 
           # Import project resources headless so .godot cache is pre-built
           & $editor.FullName --headless --path "." --editor --import
+          Write-Host "Checking compiled JS after Godot import:"
+          Test-Path ".godot/GodotJS/src/Main.js"
           if ($LASTEXITCODE -ne 0) {
             throw "Godot project import failed."
           }
