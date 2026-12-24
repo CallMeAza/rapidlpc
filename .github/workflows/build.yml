@@ -112,9 +112,10 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
-          & "$PWD/build/RapidLPC.exe" --headless --quit-after 3
-          if ($LASTEXITCODE -ne 0) {
-            throw "Standalone RapidLPC smoke test failed with exit code $LASTEXITCODE."
+          $process = Start-Process -FilePath "$PWD/build/RapidLPC.exe" -ArgumentList @("--headless", "--quit-after", "3") -NoNewWindow -Wait -PassThru
+          Write-Host "Standalone exit code: $($process.ExitCode)"
+          if ($process.ExitCode -ne 0) {
+            throw "Standalone RapidLPC smoke test failed with exit code $($process.ExitCode)."
           }
 
       - name: Upload standalone app
