@@ -55,14 +55,14 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "GodotJS project import failed with exit code $LASTEXITCODE." }
           if (-not (Test-Path ".godot/GodotJS/src/Main.js")) { throw "Godot import removed the compiled JavaScript." }
 
-          & $editor.FullName --headless --path "." --export-release "Windows Desktop" "build/RapidLPC.exe"
+          & $editor.FullName --headless --path "." --export-release "Windows Desktop" "RapidLPC.exe"
           if ($LASTEXITCODE -ne 0) { throw "GodotJS Windows release export failed with exit code $LASTEXITCODE." }
 
-          foreach ($file in @("build/RapidLPC.exe", "build/RapidLPC.pck")) {
+          foreach ($file in @("RapidLPC.exe", "RapidLPC.pck")) {
             if (-not (Test-Path $file)) { throw "Export did not produce required package file: $file" }
           }
-          if ((Get-Item "build/RapidLPC.exe").Length -lt 1000000) { throw "Exported executable is unexpectedly small." }
-          if ((Get-Item "build/RapidLPC.pck").Length -lt 100000) { throw "Exported PCK is unexpectedly small." }
+          if ((Get-Item "RapidLPC.exe").Length -lt 1000000) { throw "Exported executable is unexpectedly small." }
+          if ((Get-Item "RapidLPC.pck").Length -lt 100000) { throw "Exported PCK is unexpectedly small." }
 
           Write-Host "Exported package contents:"
           Get-ChildItem build | Select-Object Name, Length
@@ -71,7 +71,7 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
-          $process = Start-Process -FilePath "$PWD/build/RapidLPC.exe" -ArgumentList @("--headless", "--quit-after", "5") -WorkingDirectory "$PWD/build" -NoNewWindow -Wait -PassThru -RedirectStandardOutput "$PWD/build/smoke-out.log" -RedirectStandardError "$PWD/build/smoke-err.log"
+          $process = Start-Process -FilePath "$PWD/RapidLPC.exe" -ArgumentList @("--headless", "--quit-after", "5") -WorkingDirectory "$PWD" -NoNewWindow -Wait -PassThru -RedirectStandardOutput "$PWD/build/smoke-out.log" -RedirectStandardError "$PWD/build/smoke-err.log"
           $output = (Get-Content "$PWD/build/smoke-out.log" -Raw) + "`n" + (Get-Content "$PWD/build/smoke-err.log" -Raw)
           Write-Host $output
           if ($process.ExitCode -ne 0) { throw "Standalone smoke test failed with exit code $($process.ExitCode)." }
@@ -83,7 +83,7 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
-          Compress-Archive -Path "build/RapidLPC.exe", "build/RapidLPC.pck" -DestinationPath "build/RapidLPC-Windows.zip" -Force
+          Compress-Archive -Path "RapidLPC.exe", "RapidLPC.pck", "src" -DestinationPath "build/RapidLPC-Windows.zip" -Force
           if ((Get-Item "build/RapidLPC-Windows.zip").Length -lt 1000000) { throw "Release ZIP is unexpectedly small." }
           Write-Host "Release ZIP created:"
           Get-Item "build/RapidLPC-Windows.zip" | Select-Object Name, Length
