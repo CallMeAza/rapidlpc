@@ -77,6 +77,10 @@ jobs:
           # Copy project files
           Get-ChildItem -Path "." -Force -Exclude "godot", "build", ".git", ".github", "godot.zip" |
               Copy-Item -Destination "build/app/" -Recurse -Force
+
+          # Explicitly copy the compiled GodotJS files
+          New-Item -ItemType Directory -Force -Path "build/app/.godot/GodotJS" | Out-Null
+          Copy-Item -Path ".godot/GodotJS/*" -Destination "build/app/.godot/GodotJS/" -Recurse -Force
           
           # Verify compiled JavaScript was packaged
           if (-not (Test-Path "build/app/.godot/GodotJS/src/Main.js")) {
