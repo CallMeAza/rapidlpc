@@ -65,7 +65,10 @@ jobs:
           }
 
           # Import project resources headless so .godot cache is pre-built
-          & $editor.FullName --headless --import
+          & $editor.FullName --headless --path "." --editor --import
+          if ($LASTEXITCODE -ne 0) {
+            throw "Godot project import failed."
+          }
 
           # Copy GodotJS runtime files into build/engine/
           New-Item -ItemType Directory -Force -Path "build/engine", "build/app" | Out-Null
